@@ -10,6 +10,20 @@ pragma solidity ^0.8.24;
 contract MockBitcoinPrecompile {
     bool public strict;
     mapping(bytes32 => bool) public allowed;
+    bool public gasCheck;
+
+    /// @dev Gas the caller must forward: 30,000 + 3,500 * count for batch witnesses, 30,000 for a proof of possession.
+    uint256 private constant BASE_GAS = 30000;
+    uint256 private constant PER_SIG_GAS = 3500;
+    /// @dev Gas used by the mock itself before `gasleft()` is read (call dispatch, calldata decoding)
+    uint256 private constant ENTRY_TOLERANCE = 3000;
+
+    /// @notice In gas check mode the mock returns false unless the gas received is within
+    ///         [needed - ENTRY_TOLERANCE, needed], where needed = 30,000 + 3,500 * count and count is byte 32 of the
+    ///         decoded signature argument (isTx only).
+    function setGasCheck(bool _gasCheck) external {
+        gasCheck = _gasCheck;
+    }
 
     function setStrict(bool _strict) external {
         strict = _strict;
@@ -21,8 +35,14 @@ contract MockBitcoinPrecompile {
     }
 
     fallback(bytes calldata _input) external returns (bytes memory) {
-        // decode to make sure the call has the expected shape
-        abi.decode(_input, (bytes, bytes, bytes32, bool));
+        uint256 gasAtEntry = gasleft();
+        (, bytes memory sig, , bool isTx) = abi.decode(_input, (bytes, bytes, bytes32, bool));
+        if (gasCheck) {
+            uint256 needed = BASE_GAS + (isTx ? PER_SIG_GAS * uint8(sig[32]) : 0);
+            if (gasAtEntry > needed || gasAtEntry + ENTRY_TOLERANCE < needed) {
+                return abi.encode(false);
+            }
+        }
         return abi.encode(!strict || allowed[keccak256(_input)]);
     }
 }

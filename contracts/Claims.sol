@@ -14,7 +14,7 @@ import "./BridgingAddresses.sol";
 import "./ChainTokens.sol";
 import "./ClaimsHelper.sol";
 import "./ClaimsProcessor.sol";
-import "./Registration.sol";
+import "./interfaces/IRegistration.sol";
 import "./Utils.sol";
 import "./Validators.sol";
 
@@ -228,7 +228,7 @@ contract Claims is IBridgeStructs, Utils, Initializable, OwnableUpgradeable, UUP
         uint8 transactionSubType
     ) external onlyBridgingAddresses {
         // STAKE transactions are Cardano-only
-        if (Registration(registrationAddress).isChainOfType(chainId, ChainTypesLib.BITCOIN)) {
+        if (IRegistration(registrationAddress).isChainOfType(chainId, ChainTypesLib.BITCOIN)) {
             revert InvalidData("stake not supported for chainType");
         }
 

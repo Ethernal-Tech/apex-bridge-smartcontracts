@@ -9,7 +9,7 @@ import "./interfaces/IBridgeStructs.sol";
 import "./interfaces/ChainTypesLib.sol";
 import "./interfaces/TransactionTypesLib.sol";
 import "./Claims.sol";
-import "./Registration.sol";
+import "./interfaces/IRegistration.sol";
 import "./Utils.sol";
 
 /// @title BridgingAddresses Contract
@@ -117,7 +117,7 @@ contract BridgingAddresses is IBridgeStructs, Utils, Initializable, OwnableUpgra
         }
 
         // staking is a Cardano-only operation
-        if (Registration(registrationAddress).isChainOfType(chainId, ChainTypesLib.BITCOIN)) {
+        if (IRegistration(registrationAddress).isChainOfType(chainId, ChainTypesLib.BITCOIN)) {
             revert InvalidData("stake not supported for chainType");
         }
 

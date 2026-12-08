@@ -247,6 +247,9 @@ contract Registration is IBridgeStructs, Utils, Initializable, OwnableUpgradeabl
         } else if (_chainType == ChainTypesLib.BITCOIN) {
             // BIP340 proofs of possession of both the payment (key[0]) and the fee (key[1]) key.
             // The precompile signs over TaggedHash("Skyline/BTC/PoP", message), the message is the same as for Cardano.
+            if (_validatorChainData.key[0] == _validatorChainData.key[1]) {
+                revert InvalidData("BitcoinKeysMustDiffer");
+            }
             bytes memory messageHashBytes = _bytes32ToBytesAssembly(messageHashBytes32);
             if (
                 !validators.isBitcoinSignatureValid(

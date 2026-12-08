@@ -329,7 +329,7 @@ describe("Stake Operations", function () {
     const stakePoolId = "pool1y0uxkqyplyx6ld25e976t0s35va3ysqcscatwvy2sd2cwcareq7";
 
     beforeEach(async function () {
-      await bridge.connect(owner).registerChain(chain4, 100, 100, validatorAddressChainData);
+      await bridge.connect(owner).registerChain(chain4, 100, 100, validatorAddressChainDataBitcoin);
     });
 
     it("Should revert stake operations for chainType BITCOIN", async function () {
@@ -378,6 +378,7 @@ describe("Stake Operations", function () {
   let chain4: any;
   let signedBatch: any;
   let validatorAddressChainData: any;
+  let validatorAddressChainDataBitcoin: any;
   let validators: any;
   let bridgeAddrIndex: any;
 
@@ -394,6 +395,7 @@ describe("Stake Operations", function () {
     chain4 = fixture.chain4;
     signedBatch = fixture.signedBatch;
     validatorAddressChainData = fixture.validatorAddressChainData;
+    validatorAddressChainDataBitcoin = fixture.validatorAddressChainDataBitcoin;
     validators = fixture.validators;
     bridgeAddrIndex = fixture.bridgeAddrIndex;
 

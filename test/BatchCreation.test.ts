@@ -344,7 +344,7 @@ describe("Batch creation", function () {
     }
 
     async function prepareBitcoinBatch() {
-      await bridge.connect(owner).registerChain(chain4, 100, 100, validatorAddressChainData);
+      await bridge.connect(owner).registerChain(chain4, 100, 100, validatorAddressChainDataBitcoin);
 
       const btcClaims = structuredClone(validatorClaimsBRC);
       btcClaims.bridgingRequestClaims[0].destinationChainId = chain4.id;
@@ -382,6 +382,36 @@ describe("Batch creation", function () {
       expect(confirmed.feeSignatures.length).to.equal(4);
       expect(confirmed.signatures[1]).to.equal(paymentWitness(1));
       expect(confirmed.feeSignatures[1]).to.equal(feeWitness(1));
+    });
+
+    it("Should revert submitSignedBatchBitcoin if the destination chain is not a Bitcoin chain", async function () {
+      await prepareBitcoinBatch();
+      await allowValidator(0);
+
+      // chain1 is a registered Cardano chain which has a batch ready
+      const cardanoClaims = structuredClone(validatorClaimsBRC);
+      cardanoClaims.bridgingRequestClaims[0].sourceChainId = chain2.id;
+      cardanoClaims.bridgingRequestClaims[0].destinationChainId = chain1.id;
+      for (const i of [0, 1, 2, 4]) {
+        await bridge.connect(validators[i]).submitClaims(cardanoClaims);
+      }
+      for (let i = 0; i < 12; i++) {
+        await ethers.provider.send("evm_mine");
+      }
+      expect(await claims.shouldCreateBatch(chain1.id)).to.be.true;
+
+      await expect(
+        bridge.connect(validators[0]).submitSignedBatchBitcoin({ ...batchFor(0), destinationChainId: chain1.id })
+      )
+        .to.be.revertedWithCustomError(bridge, "InvalidData")
+        .withArgs("chainType");
+    });
+
+    it("submitSignedBatchBitcoin should return early for an unregistered chain", async function () {
+      await prepareBitcoinBatch();
+
+      await bridge.connect(validators[0]).submitSignedBatchBitcoin({ ...batchFor(0), destinationChainId: 9 });
+      expect((await bridge.getConfirmedBatch(9)).id).to.equal(0);
     });
 
     it("Should revert Bitcoin batch if payment witness is invalid", async function () {
@@ -620,6 +650,7 @@ describe("Batch creation", function () {
   let validatorClaimsBEC: any;
   let signedBatch: any;
   let validatorAddressChainData: any;
+  let validatorAddressChainDataBitcoin: any;
   let validators: any;
 
   beforeEach(async function () {
@@ -640,6 +671,7 @@ describe("Batch creation", function () {
     validatorClaimsBEC = fixture.validatorClaimsBEC;
     signedBatch = fixture.signedBatch;
     validatorAddressChainData = fixture.validatorAddressChainData;
+    validatorAddressChainDataBitcoin = fixture.validatorAddressChainDataBitcoin;
     validators = fixture.validators;
 
     // Register chains

@@ -162,6 +162,11 @@ contract Bridge is IBridge, Utils, Initializable, OwnableUpgradeable, UUPSUpgrad
             return;
         }
 
+        // the destination chain must be a Bitcoin chain (unregistered chains return above)
+        if (!registration.isChainOfType(_signedBatch.destinationChainId, ChainTypesLib.BITCOIN)) {
+            revert InvalidData("chainType");
+        }
+
         signedBatches.submitSignedBatch(_signedBatch, msg.sender, ChainTypesLib.BITCOIN);
     }
 

@@ -36,6 +36,20 @@ export enum TransactionSubType {
 }
 
 export async function deployBridgeFixture() {
+  return deployBridge(0);
+}
+
+/// Same as deployBridgeFixture, but the Validators contract has 5 + 16 = 21 validators (only the first 5 can sign).
+export async function deployBridgeFixture21Validators() {
+  return deployBridge(16);
+}
+
+/// Same as deployBridgeFixture, but the Validators contract has 5 + 15 = 20 validators (only the first 5 can sign).
+export async function deployBridgeFixture20Validators() {
+  return deployBridge(15);
+}
+
+async function deployBridge(extraValidators: number) {
   const PRECOMPILE_MOCK = "0x600160005260206000F3"; // returns true for isSignatureValid
 
   await setCode("0x0000000000000000000000000000000000002050", PRECOMPILE_MOCK);
@@ -149,6 +163,7 @@ export async function deployBridgeFixture() {
     validator3.address,
     validator4.address,
     validator5.address,
+    ...Array.from({ length: extraValidators }, (_, i) => ethers.getAddress(ethers.toBeHex(0x1000 + i, 20))),
   ];
 
   const validatorsProxy = await ValidatorscProxy.deploy(
@@ -478,6 +493,13 @@ export async function deployBridgeFixture() {
     keyFeeSignature: "0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
   }));
 
+  // Bitcoin proofs of possession are 64 byte BIP340 signatures
+  const validatorAddressChainDataBitcoin = validatorAddressChainData.map((d) => ({
+    ...d,
+    keySignature: "0x" + "11".repeat(64),
+    keyFeeSignature: "0x" + "22".repeat(64),
+  }));
+
   const validatorCardanoData = validatorAddressChainData[0].data;
   const bridgeAddrIndex = 0;
 
@@ -516,6 +538,7 @@ export async function deployBridgeFixture() {
     validatorClaimsHWIC,
     signedBatch,
     validatorAddressChainData,
+    validatorAddressChainDataBitcoin,
     validatorCardanoData,
     cardanoBlocks,
     bridgeAddrIndex,

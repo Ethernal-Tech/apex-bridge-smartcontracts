@@ -40,6 +40,12 @@ contract Validators is IBridgeStructs, Utils, Initializable, OwnableUpgradeable,
     uint8 constant BITCOIN_MAX_WITNESS_SIGS = 80;
     /// @dev Offset of the CompactSize signature count in a BitcoinKeyWitness: xOnlyKey (32) || count || entries
     uint8 constant BITCOIN_WITNESS_COUNT_OFFSET = 32;
+    /// @dev Size of the BitcoinKeyWitness header: xOnlyKey (32) || count (1)
+    uint8 constant BITCOIN_WITNESS_HEADER = 33;
+    /// @dev Size of one BitcoinKeyWitness entry: input index (u16) || BIP340 signature (64)
+    uint8 constant BITCOIN_WITNESS_ENTRY = 66;
+    /// @dev Size of a BIP340 signature
+    uint8 constant BITCOIN_SIGNATURE_LENGTH = 64;
 
     /// @notice Mapping of chain ID to validator key data
     /// @dev BlockchainId -> ValidatorChainData[]
@@ -156,8 +162,10 @@ contract Validators is IBridgeStructs, Utils, Initializable, OwnableUpgradeable,
     /// @dev Calls the precompile at `BITCOIN_PRECOMPILE` with ABI-encoded `_data`, `_signature`,
     ///      `_verifyingKey`, `_isTx`.
     ///      For `_isTx == true` `_signature` is a BitcoinKeyWitness and the gas is 30,000 + 3,500 * count
-    ///      (count is the CompactSize byte after the 32-byte key; witnesses with more than 80 signatures are invalid).
-    ///      For `_isTx == false` `_signature` is a single BIP340 signature over the tagged hash of `_data`.
+    ///      (count is the byte after the 32-byte key). Witnesses that are malformed (length other than
+    ///      33 + 66 * count), empty (count 0) or have more than 80 signatures are invalid without calling
+    ///      the precompile.
+    ///      For `_isTx == false` `_signature` is a single 64 byte BIP340 signature over the tagged hash of `_data`.
     /// @param _data The batch record (isTx) or the message (!isTx).
     /// @param _signature The BitcoinKeyWitness (isTx) or the 64 byte BIP340 signature (!isTx).
     /// @param _verifyingKey The 32 byte x-only public key.
@@ -171,18 +179,24 @@ contract Validators is IBridgeStructs, Utils, Initializable, OwnableUpgradeable,
     ) public view returns (bool) {
         uint256 gasLimit = BITCOIN_PRECOMPILE_GAS_BASE;
         if (_isTx) {
-            uint256 count = _signature.length > BITCOIN_WITNESS_COUNT_OFFSET
-                ? uint8(_signature[BITCOIN_WITNESS_COUNT_OFFSET])
-                : 0;
-            if (count > BITCOIN_MAX_WITNESS_SIGS) return false;
+            // BitcoinKeyWitness: xOnlyKey (32) || count (1 byte, count <= 80) || count * (u16 index || 64 byte sig)
+            if (_signature.length <= BITCOIN_WITNESS_COUNT_OFFSET) return false;
+            uint256 count = uint8(_signature[BITCOIN_WITNESS_COUNT_OFFSET]);
+            if (
+                count == 0 ||
+                count > BITCOIN_MAX_WITNESS_SIGS ||
+                _signature.length != BITCOIN_WITNESS_HEADER + count * BITCOIN_WITNESS_ENTRY
+            ) return false;
             gasLimit += count * BITCOIN_PRECOMPILE_GAS_PER_SIG;
+        } else if (_signature.length != BITCOIN_SIGNATURE_LENGTH) {
+            return false;
         }
 
         // solhint-disable-next-line avoid-low-level-calls
         (bool callSuccess, bytes memory returnData) = BITCOIN_PRECOMPILE.staticcall{gas: gasLimit}(
             abi.encode(_data, _signature, _verifyingKey, _isTx)
         );
-        return callSuccess && abi.decode(returnData, (bool));
+        return callSuccess && returnData.length == 32 && abi.decode(returnData, (bool));
     }
 
     /// @notice Verifies a BLS signature for a given hash using a provided verifying key

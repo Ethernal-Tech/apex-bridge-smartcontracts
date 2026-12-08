@@ -862,9 +862,20 @@ describe("Chain Registration", function () {
     it("Should revert Bitcoin chain if precompile rejects the proof of possession", async function () {
       await setCode("0x0000000000000000000000000000000000002080", "0x60206000F3");
 
-      await expect(
-        bridge.connect(owner).registerChain(chain4, 100, 100, validatorAddressChainData)
-      ).to.be.revertedWithCustomError(bridge, "InvalidSignature");
+      await expect(bridge.connect(owner).registerChain(chain4, 100, 100, bitcoinData())).to.be.revertedWithCustomError(
+        bridge,
+        "InvalidSignature"
+      );
+    });
+
+    it("Should revert Bitcoin chain if a proof of possession is not 64 bytes", async function () {
+      const data = bitcoinData();
+      data[0].keySignature = data[0].keySignature.slice(0, -2);
+
+      await expect(bridge.connect(owner).registerChain(chain4, 100, 100, data)).to.be.revertedWithCustomError(
+        bridge,
+        "InvalidSignature"
+      );
     });
 
     it("Should revert Bitcoin chain with more than 20 validators", async function () {
@@ -875,13 +886,20 @@ describe("Chain Registration", function () {
         .withArgs("TooManyBitcoinValidators");
     });
 
-    it("Should not reject Bitcoin chain with 20 validators on the validator number limit", async function () {
-      // validator addresses may repeat in this check: only the length bound is under test
-      const data = Array.from({ length: 20 }, (_, i) => validatorAddressChainData[i % validatorAddressChainData.length]);
-      // fails later (validators count mismatch), but not on the validator number bound
+    it("Should revert Bitcoin chain if payment and fee keys of a validator are equal", async function () {
+      const data = bitcoinData();
+      data[1].data = { key: [...data[1].data.key] };
+      data[1].data.key[1] = data[1].data.key[0];
+
       await expect(bridge.connect(owner).registerChain(chain4, 100, 100, data))
-        .to.be.revertedWithCustomError(validatorsc, "InvalidData")
-        .withArgs("Validators count");
+        .to.be.revertedWithCustomError(bridge, "InvalidData")
+        .withArgs("BitcoinKeysMustDiffer");
+    });
+
+    it("Should allow equal payment and fee keys on a Cardano chain", async function () {
+      const data = validatorAddressChainData.map((d: any) => ({ ...d, data: { key: [1, 1, 2, 3] } }));
+      await bridge.connect(owner).registerChain(chain1, 100, 100, data);
+      expect(await claims.isChainRegistered(chain1.id)).to.be.true;
     });
 
     it("Should register Bitcoin chain through governance with all validator votes", async function () {
