@@ -6,6 +6,7 @@ import "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
 import "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
 import "./interfaces/IBridgeStructs.sol";
 import "./interfaces/BatchTypesLib.sol";
+import "./interfaces/ChainTypesLib.sol";
 import "./ClaimsHelper.sol";
 import "./Utils.sol";
 import "./Validators.sol";
@@ -82,7 +83,7 @@ contract SignedBatches is IBridgeStructs, Utils, Initializable, OwnableUpgradeab
     /// - If quorum is reached after this vote, the batch is confirmed and stored, and temporary data is cleared.
     function submitSignedBatch(SignedBatch calldata _signedBatch, address _caller, uint8 _chainType) external onlyBridge {
         bool valid = false;
-        if (_chainType == 0) {
+        if (_chainType == ChainTypesLib.CARDANO) {
             valid = validators.areSignaturesValid(
                 _signedBatch.destinationChainId,
                 _signedBatch.rawTransaction,
@@ -91,14 +92,14 @@ contract SignedBatches is IBridgeStructs, Utils, Initializable, OwnableUpgradeab
                 _signedBatch.stakeSignature,
                 _caller
             );
-        } else if (_chainType == 1) {
+        } else if (_chainType == ChainTypesLib.EVM) {
             valid = validators.isBlsSignatureValidByValidatorAddress(
                 _signedBatch.destinationChainId,
                 keccak256(_signedBatch.rawTransaction),
                 _signedBatch.signature,
                 _caller
             );
-        } else if (_chainType == 2) {
+        } else if (_chainType == ChainTypesLib.SOLANA) {
             valid = validators.isSolanaSignatureValidByValidatorAddress(
                 _signedBatch.destinationChainId,
                 _signedBatch.rawTransaction,

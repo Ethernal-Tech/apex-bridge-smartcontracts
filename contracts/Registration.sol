@@ -6,6 +6,7 @@ import "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
 import "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
 import "./interfaces/IBridge.sol";
+import "./interfaces/ChainTypesLib.sol";
 import "./Bridge.sol";
 import "./BridgingAddresses.sol";
 import "./ChainTokens.sol";
@@ -215,7 +216,7 @@ contract Registration is IBridgeStructs, Utils, Initializable, OwnableUpgradeabl
     ) internal view {
         bytes32 messageHashBytes32 = keccak256(abi.encodePacked("Hello world of apex-bridge:", _sender));
 
-        if (_chainType == 0) {
+        if (_chainType == ChainTypesLib.CARDANO) {
             bytes memory messageHashBytes = _bytes32ToBytesAssembly(messageHashBytes32);
             if (
                 !validators.isSignatureValid(messageHashBytes, _keySignature, _validatorChainData.key[0], false) ||
@@ -223,11 +224,11 @@ contract Registration is IBridgeStructs, Utils, Initializable, OwnableUpgradeabl
             ) {
                 revert InvalidSignature();
             }
-        } else if (_chainType == 1) {
+        } else if (_chainType == ChainTypesLib.EVM) {
             if (!validators.isBlsSignatureValid(messageHashBytes32, _keySignature, _validatorChainData.key)) {
                 revert InvalidSignature();
             }
-        } else if (_chainType == 2) {
+        } else if (_chainType == ChainTypesLib.SOLANA) {
             bytes memory messageHashBytes = _bytes32ToBytesAssembly(messageHashBytes32);
             
             if (!validators.isSolanaSignatureValid(messageHashBytes, _keySignature, _validatorChainData.key[0])) {
