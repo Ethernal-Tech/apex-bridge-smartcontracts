@@ -443,6 +443,7 @@ contract ClaimsProcessor is IBridgeStructs, Utils, Initializable, OwnableUpgrade
     }
 
     /// @notice Returns the current version of the contract
+    /// @dev 1.2.0 requires Claims >= 1.6.0 (getTimeoutBlocksNumber); upgrade Claims first.
     /// @return A semantic version string
     function version() public pure returns (string memory) {
         return "1.2.0";
