@@ -79,10 +79,18 @@ contract Claims is IBridgeStructs, Utils, Initializable, OwnableUpgradeable, UUP
     ///      Setting to 0 resets the chain back to the global default.
     mapping(uint8 => uint16) public chainMaxNumberOfTransactions;
 
+    /// @notice Per-chain override for timeoutBlocksNumber.
+    /// @dev When non-zero, takes precedence over the global timeoutBlocksNumber for that chain.
+    ///      Setting to 0 resets the chain back to the global default.
+    ///      Measured in blocks of the chain this contract runs on (block.number), not blocks of the
+    ///      registered chain. Typed uint16 (max 65535) rather than the global uint8 (max 255) so that slow
+    ///      chains, which need a timeout of roughly an hour of blocks, can be expressed.
+    mapping(uint8 => uint16) public chainTimeoutBlocksNumber;
+
     /// @dev Reserved storage slots for future upgrades. When adding new variables
     ///      use one slot from the gap (decrease the gap array size).
     ///      Double check when setting structs or arrays.
-    uint256[44] private __gap;
+    uint256[43] private __gap;
 
     /// @custom:oz-upgrades-unsafe-allow constructor
     constructor() {
@@ -399,7 +407,7 @@ contract Claims is IBridgeStructs, Utils, Initializable, OwnableUpgradeable, UUP
         isChainRegistered[_chainId] = true;
         chainTokens.setInitialTokenQuantities(_chainId, _initialTokenSupply, _initialWrappedTokenSupply);
 
-        nextTimeoutBlock[_chainId] = block.number + timeoutBlocksNumber;
+        nextTimeoutBlock[_chainId] = block.number + getTimeoutBlocksNumber(_chainId);
         claimsHelper.resetCurrentBatchBlock(_chainId);
     }
 
@@ -478,7 +486,7 @@ contract Claims is IBridgeStructs, Utils, Initializable, OwnableUpgradeable, UUP
             (block.number >= nextTimeoutBlock[_chainId])
         ) {
             // check if the current block number is greater or equal than the NEXT_BATCH_TIMEOUT_BLOCK
-            nextTimeoutBlock[_chainId] = block.number + timeoutBlocksNumber;
+            nextTimeoutBlock[_chainId] = block.number + getTimeoutBlocksNumber(_chainId);
         }
     }
 
@@ -536,6 +544,19 @@ contract Claims is IBridgeStructs, Utils, Initializable, OwnableUpgradeable, UUP
 
     function updateTimeoutBlocksNumber(uint8 _timeoutBlocksNumber) external onlyAdminContract {
         timeoutBlocksNumber = _timeoutBlocksNumber;
+    }
+
+    function updateChainTimeoutBlocksNumber(uint8 _chainId, uint16 _timeoutBlocksNumber) external onlyAdminContract {
+        chainTimeoutBlocksNumber[_chainId] = _timeoutBlocksNumber;
+    }
+
+    /// @notice Returns the effective timeout in blocks for a given chain.
+    /// @dev If a per-chain override is set (non-zero), it takes precedence; otherwise the global default is used.
+    /// @param _chainId The ID of the chain.
+    /// @return The effective number of blocks until the next batch timeout for the chain.
+    function getTimeoutBlocksNumber(uint8 _chainId) public view returns (uint16) {
+        uint16 chainTimeout = chainTimeoutBlocksNumber[_chainId];
+        return chainTimeout > 0 ? chainTimeout : timeoutBlocksNumber;
     }
 
     /// @notice Get confirmed transactions ready for batching for a specific destination chain.
@@ -657,7 +678,7 @@ contract Claims is IBridgeStructs, Utils, Initializable, OwnableUpgradeable, UUP
     /// @notice Returns the current version of the contract
     /// @return A semantic version string
     function version() public pure returns (string memory) {
-        return "1.5.0";
+        return "1.6.0";
     }
 
     modifier onlyBridge() {
