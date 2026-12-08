@@ -7,12 +7,14 @@ import "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
 import "./interfaces/IBridge.sol";
 import "./interfaces/IBridgeStructs.sol";
 import "./interfaces/BatchTypesLib.sol";
+import "./interfaces/ChainTypesLib.sol";
 import "./interfaces/ConstantsLib.sol";
 import "./interfaces/TransactionTypesLib.sol";
 import "./BridgingAddresses.sol";
 import "./ChainTokens.sol";
 import "./ClaimsHelper.sol";
 import "./ClaimsProcessor.sol";
+import "./Registration.sol";
 import "./Utils.sol";
 import "./Validators.sol";
 
@@ -225,6 +227,11 @@ contract Claims is IBridgeStructs, Utils, Initializable, OwnableUpgradeable, UUP
         string calldata stakePoolId,
         uint8 transactionSubType
     ) external onlyBridgingAddresses {
+        // STAKE transactions are Cardano-only
+        if (Registration(registrationAddress).isChainOfType(chainId, ChainTypesLib.BITCOIN)) {
+            revert InvalidData("stake not supported for chainType");
+        }
+
         uint256 _confirmedTxCount = getBatchingTxsCount(chainId);
 
         ConfirmedTransaction storage confirmedTx = _createConfirmedTxCore(
@@ -650,7 +657,7 @@ contract Claims is IBridgeStructs, Utils, Initializable, OwnableUpgradeable, UUP
     /// @notice Returns the current version of the contract
     /// @return A semantic version string
     function version() public pure returns (string memory) {
-        return "1.4.0";
+        return "1.5.0";
     }
 
     modifier onlyBridge() {

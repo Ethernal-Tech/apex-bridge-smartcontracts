@@ -1,7 +1,7 @@
 import { loadFixture, setCode } from "@nomicfoundation/hardhat-toolbox/network-helpers";
 import { expect } from "chai";
 import { ethers } from "hardhat";
-import { BatchType, deployBridgeFixture } from "./fixtures";
+import { allowBitcoinInput, BatchType, deployBridgeFixture, installBitcoinPrecompileMock } from "./fixtures";
 
 describe("Batch creation", function () {
   it("SignedBatch submition should return imediatelly if chain is not registered", async function () {
@@ -320,11 +320,136 @@ describe("Batch creation", function () {
     ).to.equal(4);
   });
 
+  describe("Bitcoin", function () {
+    // compact batch record (opaque for the contract) and BitcoinKeyWitness-like blobs: key (32) || count || entries
+    const record = "0x01" + "ab".repeat(120);
+    const witness = (tag: string, count: number) =>
+      "0x" + tag.repeat(32).slice(0, 64) + count.toString(16).padStart(2, "0") + "cd".repeat(66 * count);
+
+    // witnesses are unique per validator and per group
+    const paymentWitness = (i: number) => witness((0xa0 + i).toString(16), 2);
+    const feeWitness = (i: number) => witness((0xf0 + i).toString(16), 2);
+
+    let mock: any;
+    let btcBatch: any;
+
+    async function allowValidator(i: number, pay = paymentWitness(i), fee = feeWitness(i)) {
+      const key = validatorAddressChainData[i].data.key;
+      await allowBitcoinInput(mock, btcBatch.rawTransaction, pay, key[0], true);
+      await allowBitcoinInput(mock, btcBatch.rawTransaction, fee, key[1], true);
+    }
+
+    function batchFor(i: number) {
+      return { ...btcBatch, signature: paymentWitness(i), feeSignature: feeWitness(i), stakeSignature: "0x" };
+    }
+
+    async function prepareBitcoinBatch() {
+      await bridge.connect(owner).registerChain(chain4, 100, 100, validatorAddressChainData);
+
+      const btcClaims = structuredClone(validatorClaimsBRC);
+      btcClaims.bridgingRequestClaims[0].destinationChainId = chain4.id;
+      for (const i of [0, 1, 2, 4]) {
+        await bridge.connect(validators[i]).submitClaims(btcClaims);
+      }
+      for (let i = 0; i < 8; i++) {
+        await ethers.provider.send("evm_mine");
+      }
+
+      btcBatch = { ...signedBatch, destinationChainId: chain4.id, rawTransaction: record };
+      mock = await installBitcoinPrecompileMock(true);
+    }
+
+    it("submitSignedBatchBitcoin should be reverted if not called by validator", async function () {
+      await expect(bridge.connect(owner).submitSignedBatchBitcoin(signedBatch)).to.be.revertedWithCustomError(
+        bridge,
+        "NotValidator"
+      );
+    });
+
+    it("Should create ConfirmedBatch for Bitcoin if there are enough valid votes", async function () {
+      await prepareBitcoinBatch();
+      for (let i = 0; i < 4; i++) {
+        await allowValidator(i);
+      }
+
+      for (let i = 0; i < 4; i++) {
+        await bridge.connect(validators[i]).submitSignedBatchBitcoin(batchFor(i));
+      }
+
+      const confirmed = await bridge.getConfirmedBatch(chain4.id);
+      expect(confirmed.rawTransaction).to.equal(record);
+      expect(confirmed.signatures.length).to.equal(4);
+      expect(confirmed.feeSignatures.length).to.equal(4);
+      expect(confirmed.signatures[1]).to.equal(paymentWitness(1));
+      expect(confirmed.feeSignatures[1]).to.equal(feeWitness(1));
+    });
+
+    it("Should revert Bitcoin batch if payment witness is invalid", async function () {
+      await prepareBitcoinBatch();
+      await allowValidator(0, paymentWitness(5), feeWitness(0));
+
+      await expect(
+        bridge.connect(validators[0]).submitSignedBatchBitcoin(batchFor(0))
+      ).to.be.revertedWithCustomError(bridge, "InvalidSignature");
+    });
+
+    it("Should revert Bitcoin batch if fee witness is invalid", async function () {
+      await prepareBitcoinBatch();
+      await allowValidator(0, paymentWitness(0), feeWitness(5));
+
+      await expect(
+        bridge.connect(validators[0]).submitSignedBatchBitcoin(batchFor(0))
+      ).to.be.revertedWithCustomError(bridge, "InvalidSignature");
+    });
+
+    it("Should revert Bitcoin batch if payment and fee witnesses are swapped", async function () {
+      await prepareBitcoinBatch();
+      await allowValidator(0);
+
+      const swapped = { ...batchFor(0), signature: feeWitness(0), feeSignature: paymentWitness(0) };
+      await expect(bridge.connect(validators[0]).submitSignedBatchBitcoin(swapped)).to.be.revertedWithCustomError(
+        bridge,
+        "InvalidSignature"
+      );
+    });
+
+    it("Should revert Bitcoin batch if witnesses belong to another validator", async function () {
+      await prepareBitcoinBatch();
+      await allowValidator(0);
+      await allowValidator(1);
+
+      await expect(
+        bridge.connect(validators[0]).submitSignedBatchBitcoin(batchFor(1))
+      ).to.be.revertedWithCustomError(bridge, "InvalidSignature");
+    });
+
+    it("Should revert Bitcoin batch if the batch record differs from the signed one", async function () {
+      await prepareBitcoinBatch();
+      await allowValidator(0);
+
+      const tampered = { ...batchFor(0), rawTransaction: record + "00" };
+      await expect(
+        bridge.connect(validators[0]).submitSignedBatchBitcoin(tampered)
+      ).to.be.revertedWithCustomError(bridge, "InvalidSignature");
+    });
+
+    it("Should revert Bitcoin batch if a witness has more than 80 signatures, even if the precompile accepts", async function () {
+      await prepareBitcoinBatch();
+      await installBitcoinPrecompileMock(false);
+
+      await expect(
+        bridge.connect(validators[0]).submitSignedBatchBitcoin({ ...batchFor(0), signature: witness("11", 81) })
+      ).to.be.revertedWithCustomError(bridge, "InvalidSignature");
+
+      await bridge.connect(validators[0]).submitSignedBatchBitcoin({ ...batchFor(0), signature: witness("11", 80) });
+    });
+  });
+
   it("SignedBatch submition in SignedBatches SC should be reverted for invalid chainType", async function () {
     const bridgeContract = await impersonateAsContractAndMintFunds(await bridge.getAddress());
 
     await expect(
-      signedBatches.connect(bridgeContract).submitSignedBatch(signedBatch, validators[0].address, 3)
+      signedBatches.connect(bridgeContract).submitSignedBatch(signedBatch, validators[0].address, 4)
     ).to.be.revertedWithCustomError(bridge, "InvalidData").withArgs("chainType");
   });
 
@@ -490,6 +615,7 @@ describe("Batch creation", function () {
   let chain1: any;
   let chain2: any;
   let chain3: any;
+  let chain4: any;
   let validatorClaimsBRC: any;
   let validatorClaimsBEC: any;
   let signedBatch: any;
@@ -509,6 +635,7 @@ describe("Batch creation", function () {
     chain1 = fixture.chain1;
     chain2 = fixture.chain2;
     chain3 = fixture.chain3;
+    chain4 = fixture.chain4;
     validatorClaimsBRC = fixture.validatorClaimsBRC;
     validatorClaimsBEC = fixture.validatorClaimsBEC;
     signedBatch = fixture.signedBatch;

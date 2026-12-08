@@ -41,6 +41,7 @@ export async function deployBridgeFixture() {
   await setCode("0x0000000000000000000000000000000000002050", PRECOMPILE_MOCK);
   await setCode("0x0000000000000000000000000000000000002060", PRECOMPILE_MOCK);
   await setCode("0x0000000000000000000000000000000000002070", PRECOMPILE_MOCK);
+  await setCode("0x0000000000000000000000000000000000002080", PRECOMPILE_MOCK);
 
   // Contracts are deployed using the first signer/account by default
   const [owner, validator1, validator2, validator3, validator4, validator5] = await ethers.getSigners();
@@ -279,6 +280,13 @@ export async function deployBridgeFixture() {
     chainType: 2, // Solana chain
   };
 
+  const chain4 = {
+    id: 4,
+    addressMultisig: "bcrt1p0000000000000000000000000000000000000000000000000000000000000000",
+    addressFeePayer: "bcrt1p1111111111111111111111111111111111111111111111111111111111111111",
+    chainType: 3, // Bitcoin chain
+  };
+
   const validatorClaimsBRC = {
     bridgingRequestClaims: [
       {
@@ -498,6 +506,7 @@ export async function deployBridgeFixture() {
     chain1,
     chain2,
     chain3,
+    chain4,
     validatorClaimsBRC,
     validatorClaimsBRC_bunch32,
     validatorClaimsBRC_bunch33,
@@ -512,6 +521,28 @@ export async function deployBridgeFixture() {
     bridgeAddrIndex,
     tokenAmounts,
   };
+}
+
+export const BITCOIN_PRECOMPILE_ADDRESS = "0x0000000000000000000000000000000000002080";
+
+/// Replaces the Bitcoin precompile (0x2080) with a configurable mock (see MockBitcoinPrecompile.sol).
+/// In strict mode only inputs registered with `allowBitcoinInput` are valid.
+export async function installBitcoinPrecompileMock(strict: boolean) {
+  const factory = await ethers.getContractFactory("MockBitcoinPrecompile");
+  const impl = await factory.deploy();
+  await setCode(BITCOIN_PRECOMPILE_ADDRESS, await ethers.provider.getCode(impl.target));
+  const mock = factory.attach(BITCOIN_PRECOMPILE_ADDRESS) as any;
+  await mock.setStrict(strict);
+  return mock;
+}
+
+/// Marks (data, sig, key, isTx) as valid for a strict Bitcoin precompile mock.
+export async function allowBitcoinInput(mock: any, data: string, sig: string, key: bigint | string, isTx: boolean) {
+  const keyHex = ethers.toBeHex(BigInt(key), 32);
+  const hash = ethers.keccak256(
+    ethers.AbiCoder.defaultAbiCoder().encode(["bytes", "bytes", "bytes32", "bool"], [data, sig, keyHex, isTx])
+  );
+  await mock.allow(hash, true);
 }
 
 export function hashBridgeRequestClaim(claim: any) {

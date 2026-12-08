@@ -325,6 +325,49 @@ describe("Stake Operations", function () {
     });
   });
 
+  describe("Bitcoin chain", function () {
+    const stakePoolId = "pool1y0uxkqyplyx6ld25e976t0s35va3ysqcscatwvy2sd2cwcareq7";
+
+    beforeEach(async function () {
+      await bridge.connect(owner).registerChain(chain4, 100, 100, validatorAddressChainData);
+    });
+
+    it("Should revert stake operations for chainType BITCOIN", async function () {
+      for (const subType of [
+        TransactionSubType.STAKE_REGISTRATION,
+        TransactionSubType.STAKE_DELEGATION,
+        TransactionSubType.STAKE_DEREGISTRATION,
+      ]) {
+        await expect(admin.connect(owner).stakeAddressOperation(chain4.id, bridgeAddrIndex, stakePoolId, subType))
+          .to.be.revertedWithCustomError(bridgingAddresses, "InvalidData")
+          .withArgs("stake not supported for chainType");
+      }
+      expect(await bridgingAddresses.isAddrDelegatedToStake(chain4.id, bridgeAddrIndex)).to.be.false;
+    });
+
+    it("Should revert Claims.createStakeTransaction for chainType BITCOIN", async function () {
+      const addr = await bridgingAddresses.getAddress();
+      await ethers.provider.send("hardhat_impersonateAccount", [addr]);
+      await ethers.provider.send("hardhat_setBalance", [addr, "0x56BC75E2D63100000"]);
+      const signer = await ethers.getSigner(addr);
+
+      await expect(
+        claims
+          .connect(signer)
+          .createStakeTransaction(chain4.id, bridgeAddrIndex, stakePoolId, TransactionSubType.STAKE_REGISTRATION)
+      )
+        .to.be.revertedWithCustomError(claims, "InvalidData")
+        .withArgs("stake not supported for chainType");
+    });
+
+    it("Should still allow stake operations for Cardano chain", async function () {
+      await admin
+        .connect(owner)
+        .stakeAddressOperation(chain1.id, bridgeAddrIndex, stakePoolId, TransactionSubType.STAKE_REGISTRATION);
+      expect(await bridgingAddresses.isAddrDelegatedToStake(chain1.id, bridgeAddrIndex)).to.be.true;
+    });
+  });
+
   let admin: any;
   let bridge: any;
   let bridgingAddresses: any;
@@ -332,6 +375,7 @@ describe("Stake Operations", function () {
   let owner: any;
   let chain1: any;
   let chain2: any;
+  let chain4: any;
   let signedBatch: any;
   let validatorAddressChainData: any;
   let validators: any;
@@ -347,6 +391,7 @@ describe("Stake Operations", function () {
     owner = fixture.owner;
     chain1 = fixture.chain1;
     chain2 = fixture.chain2;
+    chain4 = fixture.chain4;
     signedBatch = fixture.signedBatch;
     validatorAddressChainData = fixture.validatorAddressChainData;
     validators = fixture.validators;

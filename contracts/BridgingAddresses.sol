@@ -6,8 +6,10 @@ import "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
 import "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
 import "./interfaces/IBridge.sol";
 import "./interfaces/IBridgeStructs.sol";
+import "./interfaces/ChainTypesLib.sol";
 import "./interfaces/TransactionTypesLib.sol";
 import "./Claims.sol";
+import "./Registration.sol";
 import "./Utils.sol";
 
 /// @title BridgingAddresses Contract
@@ -114,6 +116,11 @@ contract BridgingAddresses is IBridgeStructs, Utils, Initializable, OwnableUpgra
             revert InvalidBridgeAddrIndex(chainId, bridgeAddrIndex);
         }
 
+        // staking is a Cardano-only operation
+        if (Registration(registrationAddress).isChainOfType(chainId, ChainTypesLib.BITCOIN)) {
+            revert InvalidData("stake not supported for chainType");
+        }
+
         // cardano stake pool id string can be: (Bech32, size=56–64, pool1...) or (Hex[raw ID], size=56)
         // for deregistration, we do not need to check the stake pool id length since it is not required field
         if (transactionSubType != TransactionTypesLib.STAKE_DEREGISTRATION && bytes(stakePoolId).length < 56) {
@@ -183,7 +190,7 @@ contract BridgingAddresses is IBridgeStructs, Utils, Initializable, OwnableUpgra
     /// @notice Returns the current version of the contract
     /// @return A semantic version string
     function version() public pure returns (string memory) {
-        return "1.0.1";
+        return "1.1.0";
     }
 
     modifier onlyRegistration() {

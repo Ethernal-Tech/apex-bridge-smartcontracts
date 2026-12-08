@@ -106,6 +106,14 @@ contract SignedBatches is IBridgeStructs, Utils, Initializable, OwnableUpgradeab
                 _signedBatch.signature,
                 _caller
             );
+        } else if (_chainType == ChainTypesLib.BITCOIN) {
+            valid = validators.areBitcoinSignaturesValid(
+                _signedBatch.destinationChainId,
+                _signedBatch.rawTransaction,
+                _signedBatch.signature,
+                _signedBatch.feeSignature,
+                _caller
+            );
         } else {
             revert InvalidData("chainType");
         }
@@ -188,7 +196,7 @@ contract SignedBatches is IBridgeStructs, Utils, Initializable, OwnableUpgradeab
     /// @notice Returns the current version of the contract
     /// @return A semantic version string
     function version() public pure returns (string memory) {
-        return "1.2.0";
+        return "1.3.0";
     }
 
     modifier onlyBridge() {

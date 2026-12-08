@@ -27,6 +27,19 @@ contract Validators is IBridgeStructs, Utils, Initializable, OwnableUpgradeable,
     address constant SOLANA_PRECOMPILE = 0x0000000000000000000000000000000000002070;
     /// @dev Gas limit for the SOLANA_PRECOMPILE call
     uint32 constant SOLANA_PRECOMPILE_GAS = 50000;
+    /// @dev Precompile for Bitcoin (BIP340 / batch witness) signature verification
+    address constant BITCOIN_PRECOMPILE = 0x0000000000000000000000000000000000002080;
+    /// @dev Fixed part of the BITCOIN_PRECOMPILE gas. Also the full gas of a proof-of-possession check
+    ///      (isTx = false: one tagged-hash BIP340 verify), far above its cost.
+    uint32 constant BITCOIN_PRECOMPILE_GAS_BASE = 30000;
+    /// @dev Gas per signature of a Bitcoin batch witness. Measured cost is ~2,970 gas per signature (about one
+    ///      ecrecover) plus a fixed 5.6k (4 keys) to 15.9k (20 keys) for record decoding and taproot tweaks;
+    ///      30,000 + 3,500 * m is at least 25% above every measured case (tightest: 4 keys, 72 signatures).
+    uint32 constant BITCOIN_PRECOMPILE_GAS_PER_SIG = 3500;
+    /// @dev Maximum number of signatures in one Bitcoin witness (precompile rejects more). Caps the gas at 310,000.
+    uint8 constant BITCOIN_MAX_WITNESS_SIGS = 80;
+    /// @dev Offset of the CompactSize signature count in a BitcoinKeyWitness: xOnlyKey (32) || count || entries
+    uint8 constant BITCOIN_WITNESS_COUNT_OFFSET = 32;
 
     /// @notice Mapping of chain ID to validator key data
     /// @dev BlockchainId -> ValidatorChainData[]
@@ -139,6 +152,39 @@ contract Validators is IBridgeStructs, Utils, Initializable, OwnableUpgradeable,
         return callSuccess && abi.decode(returnData, (bool));
     }
 
+    /// @notice Verifies a Bitcoin signature (BIP340 proof of possession, or a batch witness) against an x-only key.
+    /// @dev Calls the precompile at `BITCOIN_PRECOMPILE` with ABI-encoded `_data`, `_signature`,
+    ///      `_verifyingKey`, `_isTx`.
+    ///      For `_isTx == true` `_signature` is a BitcoinKeyWitness and the gas is 30,000 + 3,500 * count
+    ///      (count is the CompactSize byte after the 32-byte key; witnesses with more than 80 signatures are invalid).
+    ///      For `_isTx == false` `_signature` is a single BIP340 signature over the tagged hash of `_data`.
+    /// @param _data The batch record (isTx) or the message (!isTx).
+    /// @param _signature The BitcoinKeyWitness (isTx) or the 64 byte BIP340 signature (!isTx).
+    /// @param _verifyingKey The 32 byte x-only public key.
+    /// @param _isTx True for a batch witness, false for a message (proof of possession) signature.
+    /// @return True if the precompile accepts the signature.
+    function isBitcoinSignatureValid(
+        bytes calldata _data,
+        bytes calldata _signature,
+        bytes32 _verifyingKey,
+        bool _isTx
+    ) public view returns (bool) {
+        uint256 gasLimit = BITCOIN_PRECOMPILE_GAS_BASE;
+        if (_isTx) {
+            uint256 count = _signature.length > BITCOIN_WITNESS_COUNT_OFFSET
+                ? uint8(_signature[BITCOIN_WITNESS_COUNT_OFFSET])
+                : 0;
+            if (count > BITCOIN_MAX_WITNESS_SIGS) return false;
+            gasLimit += count * BITCOIN_PRECOMPILE_GAS_PER_SIG;
+        }
+
+        // solhint-disable-next-line avoid-low-level-calls
+        (bool callSuccess, bytes memory returnData) = BITCOIN_PRECOMPILE.staticcall{gas: gasLimit}(
+            abi.encode(_data, _signature, _verifyingKey, _isTx)
+        );
+        return callSuccess && abi.decode(returnData, (bool));
+    }
+
     /// @notice Verifies a BLS signature for a given hash using a provided verifying key
     /// @dev Uses a precompile contract located at `VALIDATOR_BLS_PRECOMPILE` to perform BLS signature verification.
     ///      The BLS precompile expects the inputs to be ABI-encoded and prefixed with a function selector byte `0`.
@@ -184,6 +230,29 @@ contract Validators is IBridgeStructs, Utils, Initializable, OwnableUpgradeable,
             isSignatureValid(_txRaw, _signatureFee, key[1], true) &&
             (_signature.length == 0 || isSignatureValid(_txRaw, _signature, key[0], true)) &&
             (_signatureStake.length == 0 || isSignatureValid(_txRaw, _signatureStake, key[2], true));
+    }
+
+    /// @notice Validates the payment and fee witnesses of a Bitcoin batch from a validator
+    /// @dev Twin of `areSignaturesValid` for Bitcoin. Both witnesses are mandatory; the stake signature is not used.
+    /// @param _chainId The chain ID
+    /// @param _txRaw Compact batch record (including the cancel transaction)
+    /// @param _signature Payment BitcoinKeyWitness, verified against the validator's key[0]
+    /// @param _signatureFee Fee BitcoinKeyWitness, verified against the validator's key[1]
+    /// @param _validatorAddr Validator address
+    /// @return True if both witnesses are valid
+    function areBitcoinSignaturesValid(
+        uint8 _chainId,
+        bytes calldata _txRaw,
+        bytes calldata _signature,
+        bytes calldata _signatureFee,
+        address _validatorAddr
+    ) public view returns (bool) {
+        uint256 indx = addressValidatorIndex[_validatorAddr] - 1;
+        uint256[4] memory key = chainData[_chainId][indx].key;
+
+        return
+            isBitcoinSignatureValid(_txRaw, _signature, bytes32(key[0]), true) &&
+            isBitcoinSignatureValid(_txRaw, _signatureFee, bytes32(key[1]), true);
     }
 
     /// @notice Verifies BLS signature by validator address
@@ -288,7 +357,7 @@ contract Validators is IBridgeStructs, Utils, Initializable, OwnableUpgradeable,
     /// @notice Returns the current version of the contract
     /// @return A semantic version string
     function version() public pure returns (string memory) {
-        return "1.2.0";
+        return "1.3.0";
     }
 
     modifier onlyRegistration() {
