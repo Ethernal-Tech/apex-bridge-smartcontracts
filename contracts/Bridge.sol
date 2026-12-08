@@ -6,6 +6,7 @@ import "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
 import "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
 import "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
 import "./interfaces/IBridge.sol";
+import "./interfaces/ChainTypesLib.sol";
 import "./interfaces/TransactionTypesLib.sol";
 import "./BridgingAddresses.sol";
 import "./ChainTokens.sol";
@@ -133,7 +134,7 @@ contract Bridge is IBridge, Utils, Initializable, OwnableUpgradeable, UUPSUpgrad
             return;
         }
 
-        signedBatches.submitSignedBatch(_signedBatch, msg.sender, 0); // chainType = 0 => Cardano chain type
+        signedBatches.submitSignedBatch(_signedBatch, msg.sender, ChainTypesLib.CARDANO);
     }
 
     /// @notice Submit a signed transaction batch for an EVM-compatible chain.
@@ -143,7 +144,7 @@ contract Bridge is IBridge, Utils, Initializable, OwnableUpgradeable, UUPSUpgrad
             return;
         }
 
-        signedBatches.submitSignedBatch(_signedBatch, msg.sender, 1); // chainType = 1 => EVM chain type
+        signedBatches.submitSignedBatch(_signedBatch, msg.sender, ChainTypesLib.EVM);
     }
 
     function submitSignedBatchSolana(SignedBatch calldata _signedBatch) external override onlyValidator {
@@ -151,7 +152,7 @@ contract Bridge is IBridge, Utils, Initializable, OwnableUpgradeable, UUPSUpgrad
             return;
         }
 
-        signedBatches.submitSignedBatch(_signedBatch, msg.sender, 2); // chainType = 2 => Solana chain type
+        signedBatches.submitSignedBatch(_signedBatch, msg.sender, ChainTypesLib.SOLANA);
     }
 
     /// @notice Submit the last observed Cardano blocks from validators for synchronization purposes.
