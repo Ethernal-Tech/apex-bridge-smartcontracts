@@ -546,12 +546,20 @@ contract Claims is IBridgeStructs, Utils, Initializable, OwnableUpgradeable, UUP
         timeoutBlocksNumber = _timeoutBlocksNumber;
     }
 
+    /// @notice Sets the per-chain override for the number of blocks until the batch timeout.
+    /// @dev Setting _timeoutBlocksNumber to 0 clears the override (the global value is used again).
+    ///      The new value only takes effect when nextTimeoutBlock is next re-armed for the chain: on chain
+    ///      registration, on expiry of an empty timeout, or on batch confirmation. An already armed
+    ///      nextTimeoutBlock is not changed.
+    /// @param _chainId The chain to override.
+    /// @param _timeoutBlocksNumber New per-chain timeout in blocks (0 = use global default).
     function updateChainTimeoutBlocksNumber(uint8 _chainId, uint16 _timeoutBlocksNumber) external onlyAdminContract {
         chainTimeoutBlocksNumber[_chainId] = _timeoutBlocksNumber;
     }
 
     /// @notice Returns the effective timeout in blocks for a given chain.
     /// @dev If a per-chain override is set (non-zero), it takes precedence; otherwise the global default is used.
+    ///      Called by ClaimsProcessor. Requires Claims >= 1.6.0; upgrade Claims before ClaimsProcessor.
     /// @param _chainId The ID of the chain.
     /// @return The effective number of blocks until the next batch timeout for the chain.
     function getTimeoutBlocksNumber(uint8 _chainId) public view returns (uint16) {

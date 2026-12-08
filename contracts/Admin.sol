@@ -173,6 +173,8 @@ contract Admin is IBridgeStructs, Utils, Initializable, OwnableUpgradeable, UUPS
     /// @notice Updates the number of timeout blocks before a batch is created for a specific chain.
     /// @dev Setting _timeoutBlocksNumber to 0 resets the chain back to the global default.
     ///      The value is counted in blocks of the chain this contract runs on.
+    ///      It takes effect when nextTimeoutBlock is next re-armed (registration, empty-timeout expiry or
+    ///      batch confirmation); an already armed timeout is not changed.
     /// @param _chainId The chain to override.
     /// @param _timeoutBlocksNumber New per-chain timeout in blocks (0 = use global default).
     function updateChainTimeoutBlocksNumber(uint8 _chainId, uint16 _timeoutBlocksNumber) external onlyOwner {

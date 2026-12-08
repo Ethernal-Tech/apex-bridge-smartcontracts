@@ -131,6 +131,7 @@ describe("Per-chain batch timeout override", function () {
       expect(await claims.nextTimeoutBlock(chain2.id)).to.equal(blockNumber + globalTimeout);
     });
 
+    // override set before registerChain is picked up at registration
     it("Should use the override for the overridden chain only", async function () {
       await admin.connect(owner).updateChainTimeoutBlocksNumber(chain2.id, OVERRIDE);
 
@@ -179,6 +180,58 @@ describe("Per-chain batch timeout override", function () {
 
       const blockNumber = BigInt(await ethers.provider.getBlockNumber());
       expect(await claims.nextTimeoutBlock(chain2.id)).to.equal(blockNumber + globalTimeout);
+    });
+  });
+
+  describe("Claims: re-arm of an expired empty timeout", function () {
+    // redistribution calls _updateNextTimeoutBlockIfNeeded with no batch in progress and no confirmed txs
+    async function expireAndRearm() {
+      await registerChains();
+      await mineUntilBlock(await claims.nextTimeoutBlock(chain2.id));
+      await admin.connect(owner).redistributeBridgingAddrsTokens(chain2.id);
+      return BigInt(await ethers.provider.getBlockNumber());
+    }
+
+    it("Should re-arm with the override", async function () {
+      await admin.connect(owner).updateChainTimeoutBlocksNumber(chain2.id, OVERRIDE);
+      await registerChains();
+      await mineUntilBlock(await claims.nextTimeoutBlock(chain2.id));
+      await admin.connect(owner).redistributeBridgingAddrsTokens(chain2.id);
+
+      const blockNumber = BigInt(await ethers.provider.getBlockNumber());
+      expect(await claims.nextTimeoutBlock(chain2.id)).to.equal(blockNumber + BigInt(OVERRIDE));
+    });
+
+    it("Should re-arm with the global value when there is no override", async function () {
+      const blockNumber = await expireAndRearm();
+
+      expect(await claims.nextTimeoutBlock(chain2.id)).to.equal(blockNumber + globalTimeout);
+    });
+  });
+
+  describe("Changing the override while a timeout is armed", function () {
+    it("Should keep the armed timeout and apply the new value at the next re-arm", async function () {
+      await registerChains();
+      const armed = await claims.nextTimeoutBlock(chain2.id);
+
+      await mineUntilBlock(armed - 6n);
+      await admin.connect(owner).updateChainTimeoutBlocksNumber(chain2.id, OVERRIDE);
+
+      // armed timeout is untouched
+      expect(await claims.nextTimeoutBlock(chain2.id)).to.equal(armed);
+
+      // a pending transaction makes shouldCreateBatch depend on the timeout only
+      await submitToQuorum(validatorClaimsBRC);
+      await mineUntilBlock(armed - 2n);
+      expect(await bridge.shouldCreateBatch(chain2.id)).to.be.false;
+      await mineUntilBlock(armed);
+      expect(await bridge.shouldCreateBatch(chain2.id)).to.be.true;
+
+      // next re-arm uses the new value
+      await submitSignedBatchToQuorum();
+      await submitToQuorum(validatorClaimsBEC);
+      const blockNumber = BigInt(await ethers.provider.getBlockNumber());
+      expect(await claims.nextTimeoutBlock(chain2.id)).to.equal(blockNumber + BigInt(OVERRIDE));
     });
   });
 
