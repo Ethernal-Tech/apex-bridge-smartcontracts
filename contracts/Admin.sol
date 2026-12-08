@@ -170,6 +170,18 @@ contract Admin is IBridgeStructs, Utils, Initializable, OwnableUpgradeable, UUPS
         emit UpdatedTimeoutBlocksNumber(_timeoutBlocksNumber);
     }
 
+    /// @notice Updates the number of timeout blocks before a batch is created for a specific chain.
+    /// @dev Setting _timeoutBlocksNumber to 0 resets the chain back to the global default.
+    ///      The value is counted in blocks of the chain this contract runs on.
+    ///      It takes effect when nextTimeoutBlock is next re-armed (registration, empty-timeout expiry or
+    ///      batch confirmation); an already armed timeout is not changed.
+    /// @param _chainId The chain to override.
+    /// @param _timeoutBlocksNumber New per-chain timeout in blocks (0 = use global default).
+    function updateChainTimeoutBlocksNumber(uint8 _chainId, uint16 _timeoutBlocksNumber) external onlyOwner {
+        claims.updateChainTimeoutBlocksNumber(_chainId, _timeoutBlocksNumber);
+        emit UpdatedChainTimeoutBlocksNumber(_chainId, _timeoutBlocksNumber);
+    }
+
     /// @notice Updates the number of bridge addresses for a specific chain.
     /// @dev Only callable by the contract owner. Reverts if the chain ID is not registered.
     /// @param _chainId The ID of the chain whose bridging address count is being updated.
@@ -233,7 +245,7 @@ contract Admin is IBridgeStructs, Utils, Initializable, OwnableUpgradeable, UUPS
     /// @notice Returns the current version of the contract
     /// @return A semantic version string
     function version() public pure returns (string memory) {
-        return "1.3.0";
+        return "1.4.0";
     }
 
     modifier onlyFundAdmin() {

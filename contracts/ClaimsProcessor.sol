@@ -265,7 +265,7 @@ contract ClaimsProcessor is IBridgeStructs, Utils, Initializable, OwnableUpgrade
             }
 
             claims.setLastBatchedTxNonce(chainId, _confirmedSignedBatch.lastTxNonceId);
-            claims.setNextTimeoutBlock(chainId, block.number + claims.timeoutBlocksNumber());
+            claims.setNextTimeoutBlock(chainId, block.number + claims.getTimeoutBlocksNumber(chainId));
         }
     }
 
@@ -353,7 +353,7 @@ contract ClaimsProcessor is IBridgeStructs, Utils, Initializable, OwnableUpgrade
             }
 
             claims.setLastBatchedTxNonce(chainId, _confirmedSignedBatch.lastTxNonceId);
-            claims.setNextTimeoutBlock(chainId, block.number + claims.timeoutBlocksNumber());
+            claims.setNextTimeoutBlock(chainId, block.number + claims.getTimeoutBlocksNumber(chainId));
         }
     }
 
@@ -443,9 +443,10 @@ contract ClaimsProcessor is IBridgeStructs, Utils, Initializable, OwnableUpgrade
     }
 
     /// @notice Returns the current version of the contract
+    /// @dev 1.2.0 requires Claims >= 1.6.0 (getTimeoutBlocksNumber); upgrade Claims first.
     /// @return A semantic version string
     function version() public pure returns (string memory) {
-        return "1.1.0";
+        return "1.2.0";
     }
 
     modifier onlyUpgradeAdmin() {
