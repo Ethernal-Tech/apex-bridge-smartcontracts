@@ -36,11 +36,26 @@ export enum TransactionSubType {
 }
 
 export async function deployBridgeFixture() {
+  return deployBridge(0);
+}
+
+/// Same as deployBridgeFixture, but the Validators contract has 5 + 16 = 21 validators (only the first 5 can sign).
+export async function deployBridgeFixture21Validators() {
+  return deployBridge(16);
+}
+
+/// Same as deployBridgeFixture, but the Validators contract has 5 + 15 = 20 validators (only the first 5 can sign).
+export async function deployBridgeFixture20Validators() {
+  return deployBridge(15);
+}
+
+async function deployBridge(extraValidators: number) {
   const PRECOMPILE_MOCK = "0x600160005260206000F3"; // returns true for isSignatureValid
 
   await setCode("0x0000000000000000000000000000000000002050", PRECOMPILE_MOCK);
   await setCode("0x0000000000000000000000000000000000002060", PRECOMPILE_MOCK);
   await setCode("0x0000000000000000000000000000000000002070", PRECOMPILE_MOCK);
+  await setCode("0x0000000000000000000000000000000000002080", PRECOMPILE_MOCK);
 
   // Contracts are deployed using the first signer/account by default
   const [owner, validator1, validator2, validator3, validator4, validator5] = await ethers.getSigners();
@@ -148,6 +163,7 @@ export async function deployBridgeFixture() {
     validator3.address,
     validator4.address,
     validator5.address,
+    ...Array.from({ length: extraValidators }, (_, i) => ethers.getAddress(ethers.toBeHex(0x1000 + i, 20))),
   ];
 
   const validatorsProxy = await ValidatorscProxy.deploy(
@@ -277,6 +293,13 @@ export async function deployBridgeFixture() {
     addressMultisig: "Fo6ZxNeFGaHQQoejehyR6NefHtPTVUM2KzHqfW4sHqrB",
     addressFeePayer: "dFqf4cUWLp9gyqMSAThKNgJsvoTMScxFgs7WDDYLTvR",
     chainType: 2, // Solana chain
+  };
+
+  const chain4 = {
+    id: 4,
+    addressMultisig: "bcrt1p0000000000000000000000000000000000000000000000000000000000000000",
+    addressFeePayer: "bcrt1p1111111111111111111111111111111111111111111111111111111111111111",
+    chainType: 3, // Bitcoin chain
   };
 
   const validatorClaimsBRC = {
@@ -470,6 +493,13 @@ export async function deployBridgeFixture() {
     keyFeeSignature: "0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
   }));
 
+  // Bitcoin proofs of possession are 64 byte BIP340 signatures
+  const validatorAddressChainDataBitcoin = validatorAddressChainData.map((d) => ({
+    ...d,
+    keySignature: "0x" + "11".repeat(64),
+    keyFeeSignature: "0x" + "22".repeat(64),
+  }));
+
   const validatorCardanoData = validatorAddressChainData[0].data;
   const bridgeAddrIndex = 0;
 
@@ -498,6 +528,7 @@ export async function deployBridgeFixture() {
     chain1,
     chain2,
     chain3,
+    chain4,
     validatorClaimsBRC,
     validatorClaimsBRC_bunch32,
     validatorClaimsBRC_bunch33,
@@ -507,11 +538,34 @@ export async function deployBridgeFixture() {
     validatorClaimsHWIC,
     signedBatch,
     validatorAddressChainData,
+    validatorAddressChainDataBitcoin,
     validatorCardanoData,
     cardanoBlocks,
     bridgeAddrIndex,
     tokenAmounts,
   };
+}
+
+export const BITCOIN_PRECOMPILE_ADDRESS = "0x0000000000000000000000000000000000002080";
+
+/// Replaces the Bitcoin precompile (0x2080) with a configurable mock (see MockBitcoinPrecompile.sol).
+/// In strict mode only inputs registered with `allowBitcoinInput` are valid.
+export async function installBitcoinPrecompileMock(strict: boolean) {
+  const factory = await ethers.getContractFactory("MockBitcoinPrecompile");
+  const impl = await factory.deploy();
+  await setCode(BITCOIN_PRECOMPILE_ADDRESS, await ethers.provider.getCode(impl.target));
+  const mock = factory.attach(BITCOIN_PRECOMPILE_ADDRESS) as any;
+  await mock.setStrict(strict);
+  return mock;
+}
+
+/// Marks (data, sig, key, isTx) as valid for a strict Bitcoin precompile mock.
+export async function allowBitcoinInput(mock: any, data: string, sig: string, key: bigint | string, isTx: boolean) {
+  const keyHex = ethers.toBeHex(BigInt(key), 32);
+  const hash = ethers.keccak256(
+    ethers.AbiCoder.defaultAbiCoder().encode(["bytes", "bytes", "bytes32", "bool"], [data, sig, keyHex, isTx])
+  );
+  await mock.allow(hash, true);
 }
 
 export function hashBridgeRequestClaim(claim: any) {

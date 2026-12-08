@@ -1,7 +1,7 @@
 import { loadFixture, setCode } from "@nomicfoundation/hardhat-toolbox/network-helpers";
 import { expect } from "chai";
 import { ethers } from "hardhat";
-import { deployBridgeFixture } from "./fixtures";
+import { allowBitcoinInput, deployBridgeFixture, installBitcoinPrecompileMock } from "./fixtures";
 import { ZeroAddress } from "ethers";
 import hre from "hardhat";
 
@@ -792,11 +792,189 @@ describe("Chain Registration", function () {
     return signer;
   }
 
+  describe("Bitcoin chain registration", function () {
+    // proof of possession message: same as for Cardano and Solana (32 bytes, hex)
+    const pop = (addr: string) => ethers.solidityPackedKeccak256(["string", "address"], ["Hello world of apex-bridge:", addr]);
+    const paymentSig = (i: number) => ethers.hexlify(ethers.toUtf8Bytes(`payment-pop-${i}`.padEnd(64, "0")));
+    const feeSig = (i: number) => ethers.hexlify(ethers.toUtf8Bytes(`fee-pop-${i}`.padEnd(64, "0")));
+
+    function bitcoinData(overrides: { swap?: boolean } = {}) {
+      return validatorAddressChainData.map((d: any, i: number) => ({
+        ...d,
+        keySignature: overrides.swap ? feeSig(i) : paymentSig(i),
+        keyFeeSignature: overrides.swap ? paymentSig(i) : feeSig(i),
+      }));
+    }
+
+    async function allowAllPops(mock: any) {
+      for (let i = 0; i < validatorAddressChainData.length; i++) {
+        const d = validatorAddressChainData[i];
+        await allowBitcoinInput(mock, pop(d.addr), paymentSig(i), d.data.key[0], false);
+        await allowBitcoinInput(mock, pop(d.addr), feeSig(i), d.data.key[1], false);
+      }
+    }
+
+    it("Should register Bitcoin chain if both proofs of possession are valid", async function () {
+      const mock = await installBitcoinPrecompileMock(true);
+      await allowAllPops(mock);
+
+      expect(await claims.isChainRegistered(chain4.id)).to.be.false;
+      await bridge.connect(owner).registerChain(chain4, 100, 100, bitcoinData());
+      expect(await claims.isChainRegistered(chain4.id)).to.be.true;
+      expect(await chainTokens.chainTokenQuantity(chain4.id)).to.be.equal(100);
+    });
+
+    it("Should revert Bitcoin chain if payment key proof of possession is invalid", async function () {
+      const mock = await installBitcoinPrecompileMock(true);
+      await allowAllPops(mock);
+
+      const data = bitcoinData();
+      data[2].keySignature = feeSig(7);
+
+      await expect(bridge.connect(owner).registerChain(chain4, 100, 100, data)).to.be.revertedWithCustomError(
+        bridge,
+        "InvalidSignature"
+      );
+    });
+
+    it("Should revert Bitcoin chain if fee key proof of possession is invalid", async function () {
+      const mock = await installBitcoinPrecompileMock(true);
+      await allowAllPops(mock);
+
+      const data = bitcoinData();
+      data[3].keyFeeSignature = paymentSig(7);
+
+      await expect(bridge.connect(owner).registerChain(chain4, 100, 100, data)).to.be.revertedWithCustomError(
+        bridge,
+        "InvalidSignature"
+      );
+    });
+
+    it("Should revert Bitcoin chain if payment and fee proofs are swapped", async function () {
+      const mock = await installBitcoinPrecompileMock(true);
+      await allowAllPops(mock);
+
+      await expect(
+        bridge.connect(owner).registerChain(chain4, 100, 100, bitcoinData({ swap: true }))
+      ).to.be.revertedWithCustomError(bridge, "InvalidSignature");
+    });
+
+    it("Should revert Bitcoin chain if precompile rejects the proof of possession", async function () {
+      await setCode("0x0000000000000000000000000000000000002080", "0x60206000F3");
+
+      await expect(bridge.connect(owner).registerChain(chain4, 100, 100, bitcoinData())).to.be.revertedWithCustomError(
+        bridge,
+        "InvalidSignature"
+      );
+    });
+
+    it("Should revert Bitcoin chain if a proof of possession is not 64 bytes", async function () {
+      const data = bitcoinData();
+      data[0].keySignature = data[0].keySignature.slice(0, -2);
+
+      await expect(bridge.connect(owner).registerChain(chain4, 100, 100, data)).to.be.revertedWithCustomError(
+        bridge,
+        "InvalidSignature"
+      );
+    });
+
+    it("Should revert Bitcoin chain with more than 20 validators", async function () {
+      const data = Array.from({ length: 21 }, (_, i) => validatorAddressChainData[i % validatorAddressChainData.length]);
+
+      await expect(bridge.connect(owner).registerChain(chain4, 100, 100, data))
+        .to.be.revertedWithCustomError(bridge, "InvalidData")
+        .withArgs("TooManyBitcoinValidators");
+    });
+
+    it("Should revert Bitcoin chain if payment and fee keys of a validator are equal", async function () {
+      const data = bitcoinData();
+      data[1].data = { key: [...data[1].data.key] };
+      data[1].data.key[1] = data[1].data.key[0];
+
+      await expect(bridge.connect(owner).registerChain(chain4, 100, 100, data))
+        .to.be.revertedWithCustomError(bridge, "InvalidData")
+        .withArgs("BitcoinKeysMustDiffer");
+    });
+
+    it("Should not allow re-registering a Bitcoin chain as Cardano", async function () {
+      await bridge.connect(owner).registerChain(chain4, 100, 100, bitcoinData());
+      const asCardano = { ...chain4, chainType: 0 };
+
+      await expect(bridge.connect(owner).registerChain(asCardano, 100, 100, validatorAddressChainData))
+        .to.be.revertedWithCustomError(bridge, "InvalidData")
+        .withArgs("chainType");
+    });
+
+    it("Should not allow re-registering a Cardano chain as Bitcoin", async function () {
+      await bridge.connect(owner).registerChain(chain1, 100, 100, validatorAddressChainData);
+      const asBitcoin = { ...chain1, chainType: 3 };
+
+      await expect(bridge.connect(owner).registerChain(asBitcoin, 100, 100, bitcoinData()))
+        .to.be.revertedWithCustomError(bridge, "InvalidData")
+        .withArgs("chainType");
+    });
+
+    it("Should still allow re-registering a Bitcoin chain as Bitcoin", async function () {
+      await bridge.connect(owner).registerChain(chain4, 100, 100, bitcoinData());
+      await bridge.connect(owner).registerChain(chain4, 100, 100, bitcoinData());
+      expect(await claims.isChainRegistered(chain4.id)).to.be.true;
+    });
+
+    it("Should allow equal payment and fee keys on a Cardano chain", async function () {
+      const data = validatorAddressChainData.map((d: any) => ({ ...d, data: { key: [1, 1, 2, 3] } }));
+      await bridge.connect(owner).registerChain(chain1, 100, 100, data);
+      expect(await claims.isChainRegistered(chain1.id)).to.be.true;
+    });
+
+    it("Should register Bitcoin chain through governance with all validator votes", async function () {
+      const mock = await installBitcoinPrecompileMock(true);
+      await allowAllPops(mock);
+      const data = bitcoinData();
+
+      for (let i = 0; i < 5; i++) {
+        await bridge
+          .connect(validators[i])
+          .registerChainGovernance(
+            chain4.id,
+            chain4.chainType,
+            100,
+            100,
+            data[i].data,
+            data[i].keySignature,
+            data[i].keyFeeSignature
+          );
+      }
+
+      expect(await claims.isChainRegistered(chain4.id)).to.be.true;
+    });
+
+    it("Should revert Bitcoin governance proposal if proof of possession is invalid", async function () {
+      const mock = await installBitcoinPrecompileMock(true);
+      await allowAllPops(mock);
+      const data = bitcoinData({ swap: true });
+
+      await expect(
+        bridge
+          .connect(validators[0])
+          .registerChainGovernance(
+            chain4.id,
+            chain4.chainType,
+            100,
+            100,
+            data[0].data,
+            data[0].keySignature,
+            data[0].keyFeeSignature
+          )
+      ).to.be.revertedWithCustomError(bridge, "InvalidSignature");
+    });
+  });
+
   let bridge: any;
   let claimsHelper: any;
   let claims: any;
   let chainTokens: any;
   let owner: any;
+  let chain4: any;
   let chain1: any;
   let chain2: any;
   let chain3: any;
@@ -816,6 +994,7 @@ describe("Chain Registration", function () {
     chain1 = fixture.chain1;
     chain2 = fixture.chain2;
     chain3 = fixture.chain3;
+    chain4 = fixture.chain4;
     registration = fixture.registration;
     validatorsc = fixture.validatorsc;
     validatorAddressChainData = fixture.validatorAddressChainData;

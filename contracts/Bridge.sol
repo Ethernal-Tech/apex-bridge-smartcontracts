@@ -155,6 +155,21 @@ contract Bridge is IBridge, Utils, Initializable, OwnableUpgradeable, UUPSUpgrad
         signedBatches.submitSignedBatch(_signedBatch, msg.sender, ChainTypesLib.SOLANA);
     }
 
+    /// @notice Submit a signed transaction batch for the Bitcoin chain.
+    /// @param _signedBatch The batch of signed transactions.
+    function submitSignedBatchBitcoin(SignedBatch calldata _signedBatch) external override onlyValidator {
+        if (!claims.shouldCreateBatch(_signedBatch.destinationChainId)) {
+            return;
+        }
+
+        // the destination chain must be a Bitcoin chain (unregistered chains return above)
+        if (!registration.isChainOfType(_signedBatch.destinationChainId, ChainTypesLib.BITCOIN)) {
+            revert InvalidData("chainType");
+        }
+
+        signedBatches.submitSignedBatch(_signedBatch, msg.sender, ChainTypesLib.BITCOIN);
+    }
+
     /// @notice Submit the last observed Cardano blocks from validators for synchronization purposes.
     /// @param _chainId The source chain ID.
     /// @param _blocks Array of Cardano blocks to be recorded.
@@ -315,7 +330,7 @@ contract Bridge is IBridge, Utils, Initializable, OwnableUpgradeable, UUPSUpgrad
     /// @notice Returns the current version of the contract
     /// @return A semantic version string
     function version() public pure returns (string memory) {
-        return "1.4.0";
+        return "1.5.0";
     }
 
     modifier onlyValidator() {

@@ -27,6 +27,9 @@ contract Registration is IBridgeStructs, Utils, Initializable, OwnableUpgradeabl
     ClaimsHelper private claimsHelper;
     Validators private validators;
 
+    /// @dev Maximum number of validators for a Bitcoin chain (Tapscript multi_a leaf limit)
+    uint256 private constant MAX_BITCOIN_VALIDATORS = 20;
+
     /// @notice Array of registered chains.
     Chain[] private chains;
 
@@ -124,12 +127,32 @@ contract Registration is IBridgeStructs, Utils, Initializable, OwnableUpgradeabl
         }
 
         uint256 _validatorAddressChainDataLength = _validatorData.length;
+        if (_chain.chainType == ChainTypesLib.BITCOIN && _validatorAddressChainDataLength > MAX_BITCOIN_VALIDATORS) {
+            revert InvalidData("TooManyBitcoinValidators");
+        }
 
         if (_validatorAddressChainDataLength < 4) {
             revert InvalidData("ValidatorAddressChainData");
         }
 
         uint8 _chainType = _chain.chainType;
+
+        // re-registration must not change the type of a chain from or to Bitcoin
+        if (claims.isChainRegistered(_chain.id)) {
+            uint256 _chainsLength = chains.length;
+            for (uint256 i; i < _chainsLength; i++) {
+                if (chains[i].id == _chain.id) {
+                    uint8 _storedType = chains[i].chainType;
+                    if (
+                        _storedType != _chainType &&
+                        (_storedType == ChainTypesLib.BITCOIN || _chainType == ChainTypesLib.BITCOIN)
+                    ) {
+                        revert InvalidData("chainType");
+                    }
+                    break;
+                }
+            }
+        }
 
         for (uint i = 0; i < _validatorAddressChainDataLength; i++) {
             address _validatorAddress = _validatorData[i].addr;
@@ -184,6 +207,10 @@ contract Registration is IBridgeStructs, Utils, Initializable, OwnableUpgradeabl
             revert ChainAlreadyRegistered(_chainId);
         }
 
+        if (_chainType == ChainTypesLib.BITCOIN && validators.validatorsCount() > MAX_BITCOIN_VALIDATORS) {
+            revert InvalidData("TooManyBitcoinValidators");
+        }
+
         bytes32 _chainHash = keccak256(abi.encode(_chainId, _chainType, _tokenQuantity));
         uint8 _validatorIdx = validators.getValidatorIndex(_caller) - 1;
 
@@ -234,9 +261,46 @@ contract Registration is IBridgeStructs, Utils, Initializable, OwnableUpgradeabl
             if (!validators.isSolanaSignatureValid(messageHashBytes, _keySignature, _validatorChainData.key[0])) {
                 revert InvalidSignature();
             }
+        } else if (_chainType == ChainTypesLib.BITCOIN) {
+            // BIP340 proofs of possession of both the payment (key[0]) and the fee (key[1]) key.
+            // The precompile signs over TaggedHash("Skyline/BTC/PoP", message), the message is the same as for Cardano.
+            if (_validatorChainData.key[0] == _validatorChainData.key[1]) {
+                revert InvalidData("BitcoinKeysMustDiffer");
+            }
+            bytes memory messageHashBytes = _bytes32ToBytesAssembly(messageHashBytes32);
+            if (
+                !validators.isBitcoinSignatureValid(
+                    messageHashBytes,
+                    _keySignature,
+                    bytes32(_validatorChainData.key[0]),
+                    false
+                ) ||
+                !validators.isBitcoinSignatureValid(
+                    messageHashBytes,
+                    _keyFeeSignature,
+                    bytes32(_validatorChainData.key[1]),
+                    false
+                )
+            ) {
+                revert InvalidSignature();
+            }
         } else {
             revert InvalidData("chainType");
         }
+    }
+
+    /// @notice Checks whether a registered chain has the given chain type
+    /// @param _chainId The chain ID
+    /// @param _chainType The chain type code (see ChainTypesLib)
+    /// @return True if the chain is registered and has the given type
+    function isChainOfType(uint8 _chainId, uint8 _chainType) external view returns (bool) {
+        uint256 _chainsLength = chains.length;
+        for (uint256 i; i < _chainsLength; i++) {
+            if (chains[i].id == _chainId) {
+                return chains[i].chainType == _chainType;
+            }
+        }
+        return false;
     }
 
     function addChain(Chain calldata _chain) external onlyBridge {
@@ -262,7 +326,7 @@ contract Registration is IBridgeStructs, Utils, Initializable, OwnableUpgradeabl
     /// @notice Returns the current version of the contract
     /// @return A semantic version string
     function version() public pure returns (string memory) {
-        return "1.1.0";
+        return "1.2.0";
     }
 
     modifier onlyBridge() {
