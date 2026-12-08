@@ -137,6 +137,23 @@ contract Registration is IBridgeStructs, Utils, Initializable, OwnableUpgradeabl
 
         uint8 _chainType = _chain.chainType;
 
+        // re-registration must not change the type of a chain from or to Bitcoin
+        if (claims.isChainRegistered(_chain.id)) {
+            uint256 _chainsLength = chains.length;
+            for (uint256 i; i < _chainsLength; i++) {
+                if (chains[i].id == _chain.id) {
+                    uint8 _storedType = chains[i].chainType;
+                    if (
+                        _storedType != _chainType &&
+                        (_storedType == ChainTypesLib.BITCOIN || _chainType == ChainTypesLib.BITCOIN)
+                    ) {
+                        revert InvalidData("chainType");
+                    }
+                    break;
+                }
+            }
+        }
+
         for (uint i = 0; i < _validatorAddressChainDataLength; i++) {
             address _validatorAddress = _validatorData[i].addr;
 

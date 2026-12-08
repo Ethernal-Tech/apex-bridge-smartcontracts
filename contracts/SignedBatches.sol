@@ -107,6 +107,9 @@ contract SignedBatches is IBridgeStructs, Utils, Initializable, OwnableUpgradeab
                 _caller
             );
         } else if (_chainType == ChainTypesLib.BITCOIN) {
+            // the stake signature is unused for Bitcoin; unbounded data would be stored with the vote
+            // and copied into the confirmed batch, which could keep the quorum vote from fitting in a block
+            if (_signedBatch.stakeSignature.length != 0) revert InvalidData("stakeSignature");
             valid = validators.areBitcoinSignaturesValid(
                 _signedBatch.destinationChainId,
                 _signedBatch.rawTransaction,

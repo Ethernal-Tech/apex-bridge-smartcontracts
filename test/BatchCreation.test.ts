@@ -323,12 +323,12 @@ describe("Batch creation", function () {
   describe("Bitcoin", function () {
     // compact batch record (opaque for the contract) and BitcoinKeyWitness-like blobs: key (32) || count || entries
     const record = "0x01" + "ab".repeat(120);
-    const witness = (tag: string, count: number) =>
-      "0x" + tag.repeat(32).slice(0, 64) + count.toString(16).padStart(2, "0") + "cd".repeat(66 * count);
+    // the witness embeds the registered key of the validator (fixture keys: payment 4i, fee 4i + 1)
+    const witness = (key: bigint, count: number) =>
+      ethers.toBeHex(key, 32) + count.toString(16).padStart(2, "0") + "cd".repeat(66 * count);
 
-    // witnesses are unique per validator and per group
-    const paymentWitness = (i: number) => witness((0xa0 + i).toString(16), 2);
-    const feeWitness = (i: number) => witness((0xf0 + i).toString(16), 2);
+    const paymentWitness = (i: number) => witness(4n * BigInt(i), 2);
+    const feeWitness = (i: number) => witness(4n * BigInt(i) + 1n, 2);
 
     let mock: any;
     let btcBatch: any;
@@ -414,6 +414,47 @@ describe("Batch creation", function () {
       expect((await bridge.getConfirmedBatch(9)).id).to.equal(0);
     });
 
+    it("Should revert Bitcoin batch if stakeSignature is not empty", async function () {
+      await prepareBitcoinBatch();
+      await allowValidator(0);
+
+      await expect(
+        bridge.connect(validators[0]).submitSignedBatchBitcoin({ ...batchFor(0), stakeSignature: "0x01" })
+      )
+        .to.be.revertedWithCustomError(bridge, "InvalidData")
+        .withArgs("stakeSignature");
+    });
+
+    it("Should revert Bitcoin batch if stakeSignature is large", async function () {
+      await prepareBitcoinBatch();
+      await allowValidator(0);
+
+      await expect(
+        bridge
+          .connect(validators[0])
+          .submitSignedBatchBitcoin({ ...batchFor(0), stakeSignature: "0x" + "00".repeat(12000) })
+      )
+        .to.be.revertedWithCustomError(bridge, "InvalidData")
+        .withArgs("stakeSignature");
+    });
+
+    it("Should revert Bitcoin batch if the precompile rejects witnesses that carry the right keys", async function () {
+      await prepareBitcoinBatch();
+      await allowValidator(0);
+
+      // same embedded keys, different content: not allowed by the strict mock
+      const forged = { ...batchFor(0), signature: paymentWitness(0).slice(0, -2) + "ee" };
+      await expect(bridge.connect(validators[0]).submitSignedBatchBitcoin(forged)).to.be.revertedWithCustomError(
+        bridge,
+        "InvalidSignature"
+      );
+      const forgedFee = { ...batchFor(0), feeSignature: feeWitness(0).slice(0, -2) + "ee" };
+      await expect(bridge.connect(validators[0]).submitSignedBatchBitcoin(forgedFee)).to.be.revertedWithCustomError(
+        bridge,
+        "InvalidSignature"
+      );
+    });
+
     it("Should revert Bitcoin batch if payment witness is invalid", async function () {
       await prepareBitcoinBatch();
       await allowValidator(0, paymentWitness(5), feeWitness(0));
@@ -468,10 +509,10 @@ describe("Batch creation", function () {
       await installBitcoinPrecompileMock(false);
 
       await expect(
-        bridge.connect(validators[0]).submitSignedBatchBitcoin({ ...batchFor(0), signature: witness("11", 81) })
+        bridge.connect(validators[0]).submitSignedBatchBitcoin({ ...batchFor(0), signature: witness(0n, 81) })
       ).to.be.revertedWithCustomError(bridge, "InvalidSignature");
 
-      await bridge.connect(validators[0]).submitSignedBatchBitcoin({ ...batchFor(0), signature: witness("11", 80) });
+      await bridge.connect(validators[0]).submitSignedBatchBitcoin({ ...batchFor(0), signature: witness(0n, 80) });
     });
   });
 

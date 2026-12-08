@@ -181,6 +181,7 @@ contract Validators is IBridgeStructs, Utils, Initializable, OwnableUpgradeable,
         if (_isTx) {
             // BitcoinKeyWitness: xOnlyKey (32) || count (1 byte, count <= 80) || count * (u16 index || 64 byte sig)
             if (_signature.length <= BITCOIN_WITNESS_COUNT_OFFSET) return false;
+            if (bytes32(_signature[0:32]) != _verifyingKey) return false;
             uint256 count = uint8(_signature[BITCOIN_WITNESS_COUNT_OFFSET]);
             if (
                 count == 0 ||

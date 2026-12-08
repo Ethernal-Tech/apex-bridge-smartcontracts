@@ -896,6 +896,30 @@ describe("Chain Registration", function () {
         .withArgs("BitcoinKeysMustDiffer");
     });
 
+    it("Should not allow re-registering a Bitcoin chain as Cardano", async function () {
+      await bridge.connect(owner).registerChain(chain4, 100, 100, bitcoinData());
+      const asCardano = { ...chain4, chainType: 0 };
+
+      await expect(bridge.connect(owner).registerChain(asCardano, 100, 100, validatorAddressChainData))
+        .to.be.revertedWithCustomError(bridge, "InvalidData")
+        .withArgs("chainType");
+    });
+
+    it("Should not allow re-registering a Cardano chain as Bitcoin", async function () {
+      await bridge.connect(owner).registerChain(chain1, 100, 100, validatorAddressChainData);
+      const asBitcoin = { ...chain1, chainType: 3 };
+
+      await expect(bridge.connect(owner).registerChain(asBitcoin, 100, 100, bitcoinData()))
+        .to.be.revertedWithCustomError(bridge, "InvalidData")
+        .withArgs("chainType");
+    });
+
+    it("Should still allow re-registering a Bitcoin chain as Bitcoin", async function () {
+      await bridge.connect(owner).registerChain(chain4, 100, 100, bitcoinData());
+      await bridge.connect(owner).registerChain(chain4, 100, 100, bitcoinData());
+      expect(await claims.isChainRegistered(chain4.id)).to.be.true;
+    });
+
     it("Should allow equal payment and fee keys on a Cardano chain", async function () {
       const data = validatorAddressChainData.map((d: any) => ({ ...d, data: { key: [1, 1, 2, 3] } }));
       await bridge.connect(owner).registerChain(chain1, 100, 100, data);

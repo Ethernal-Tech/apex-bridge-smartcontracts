@@ -18,7 +18,7 @@ describe("Validators Contract", function () {
   describe("isBitcoinSignatureValid", function () {
     const data = "0x01" + "ab".repeat(100);
     // key ends in 0x00, so reading the count from the wrong offset (31) gives 0
-    const key = ethers.zeroPadValue("0x1234", 32);
+    const key = "0x" + "11".repeat(31) + "00";
     const keyHex = "0x" + "11".repeat(31) + "00";
     const witness = (count: number, k = keyHex) => k + count.toString(16).padStart(2, "0") + "cd".repeat(66 * count);
     const abi = ethers.AbiCoder.defaultAbiCoder();
@@ -73,6 +73,12 @@ describe("Validators Contract", function () {
         expect(await validatorsc.isBitcoinSignatureValid(data, witness(2), key, true)).to.be.true;
         expect(await validatorsc.isBitcoinSignatureValid(data, keyHex + "03" + "cd".repeat(66 * 2), key, true)).to.be
           .false;
+      });
+
+      it("rejects a witness whose embedded key differs from the registered key", async function () {
+        const other = "0x" + "33".repeat(31) + "00";
+        expect(await validatorsc.isBitcoinSignatureValid(data, witness(2, other), key, true)).to.be.false;
+        expect(await validatorsc.isBitcoinSignatureValid(data, witness(2, keyHex), keyHex, true)).to.be.true;
       });
 
       it("rejects a witness with more than 80 signatures", async function () {
